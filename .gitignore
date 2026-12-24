@@ -1,0 +1,28 @@
+# Private planning notes
+PLAN.md
+
+# Data is downloaded, never committed (see scripts/download_data.py)
+data/
+
+# Secrets
+.env
+kaggle.json
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# dbt
+transform/target/
+transform/logs/
+transform/dbt_packages/
+logs/
+.user.yml
+
+# macOS / editors
+.DS_Store
+.vscode/
