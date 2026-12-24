@@ -1,0 +1,25 @@
+version: 2
+
+models:
+  - name: transaction_labels
+    description: The answers and the time split. Only for training and scoring, never for the agent.
+    columns:
+      - name: transaction_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments: {to: ref('fct_transactions'), field: transaction_id}
+      - name: is_laundering
+        data_tests: [not_null]
+      - name: scheme_type
+        description: Empty for most laundering transactions, because the patterns file does not cover them all.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [fan_out, fan_in, cycle, bipartite, stack, random, scatter_gather, gather_scatter]
+      - name: split
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [train, validation, test]

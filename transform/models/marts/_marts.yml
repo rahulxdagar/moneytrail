@@ -1,0 +1,61 @@
+version: 2
+
+models:
+  - name: fct_transactions
+    description: One row per transaction. Contains no labels, so the agent may read it.
+    columns:
+      - name: transaction_id
+        description: Made by us, in time order. Reports cite these IDs.
+        data_tests: [unique, not_null]
+      - name: transacted_at
+        data_tests: [not_null]
+      - name: from_account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_accounts'), field: account_id}
+      - name: to_account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_accounts'), field: account_id}
+      - name: paid_currency
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_currencies'), field: currency}
+      - name: received_currency
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_currencies'), field: currency}
+      - name: amount_usd
+        description: Amount paid, converted to US dollars. Tiny payments round to 0.00.
+        data_tests: [not_null]
+      - name: payment_format
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [Cheque, Credit Card, ACH, Cash, Reinvestment, Wire, Bitcoin]
+
+  - name: dim_accounts
+    description: One row per bank account, with its bank and its owner.
+    columns:
+      - name: account_id
+        description: Bank ID and account number, for example 331579-80B779D80.
+        data_tests: [unique, not_null]
+      - name: bank_name
+        data_tests: [not_null]
+      - name: owner_id
+        data_tests: [not_null]
+      - name: owner_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [Corporation, Sole Proprietorship, Partnership, Individual, Country, Direct]
+
+  - name: dim_currencies
+    description: One row per currency, with its value in US dollars. Rates are constant in this dataset.
+    columns:
+      - name: currency
+        data_tests: [unique, not_null]
+      - name: usd_rate
+        data_tests: [not_null]
