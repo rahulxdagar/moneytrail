@@ -2,7 +2,7 @@
 DBT = uv run dbt
 DBT_FLAGS = --project-dir transform --profiles-dir transform
 
-.PHONY: all download load build test explore tune evaluate experiments
+.PHONY: all download load build test explore tune evaluate experiments guidance
 
 all: download load build
 
@@ -31,3 +31,9 @@ evaluate:  ## Score the test period (only once, see docs/risk_model_test_plan.md
 
 experiments:  ## Browse all training runs in MLflow
 	uv run mlflow ui --backend-store-uri sqlite:///data/mlflow.db
+
+guidance:  ## Start the search database and load FINTRAC's indicators (needs Docker and Ollama)
+	docker compose up -d --wait
+	ollama pull bge-m3
+	uv run python scripts/load_guidance.py
+	uv run python scripts/evaluate_guidance_search.py
