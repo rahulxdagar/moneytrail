@@ -15,12 +15,27 @@ learning model alone?**
 | Step | State |
 |---|---|
 | 1. Data pipeline, quality tests, exploration | Done |
-| 2. Risk model that raises the alerts | Next |
-| 3. Investigation agent | Planned |
+| 2. Risk model that raises the alerts | Done |
+| 3. Investigation agent | Next |
 | 4. Evaluation: risk model, single LLM call and agent on the same cases | Planned |
 | 5. Review app and dashboard | Planned |
 
-## What the data shows so far
+## Results so far: the risk model
+
+F1 on the laundering class, with the 95% interval:
+
+| Model | 9-10 September (main result) | Full test period |
+|---|---|---|
+| XGBoost, only the payment itself | 14.8 (12.0 to 17.7) | 23.4 (20.2 to 26.7) |
+| **XGBoost, plus what both accounts did before** | **47.8 (41.6 to 53.0)** | **65.3 (59.9 to 70.3)** |
+
+- On the full test period the model is close to the best published results on this data (63 to 65).
+- About 17 of those points come from a flaw in the dataset, so 9-10 September is the main result.
+- The model finds 77% of the laundering that follows a named scheme, and none of the rest.
+
+The rules were [written down before the test](docs/risk_model_test_plan.md). See the [full results](docs/risk_model_results.md).
+
+## What the data shows
 
 From the [data exploration notebook](notebooks/01_data_exploration.ipynb):
 
@@ -36,12 +51,14 @@ From the [data exploration notebook](notebooks/01_data_exploration.ipynb):
 
 ```
 Kaggle files -> raw -> staging -> intermediate -> marts        transactions, accounts, currencies (no labels)
+                                               -> features     input of the risk model (no labels, IDs or dates)
                                                -> evaluation   labels, laundering schemes, train/validation/test split
 ```
 
 - **raw**: the files as they are, loaded as text into DuckDB.
 - **staging**: correct types and one consistent account ID. The two source files write bank IDs differently.
 - **marts**: the tables the agent will be allowed to use. A test fails if a label column ever appears here.
+- **features**: what each account did in the 24 and 72 hours before a payment. A test checks that nothing later is used.
 - **evaluation**: the answers, kept apart so the agent can't see them.
 
 The split is by time, in whole days, with the same rule as
@@ -49,13 +66,18 @@ The split is by time, in whole days, with the same rule as
 
 ## Run it
 
-You need [uv](https://docs.astral.sh/uv/) and about 2 GB of free disk space. No Kaggle account is needed.
+You need [uv](https://docs.astral.sh/uv/) and about 5 GB of free disk space. On a Mac, XGBoost also needs `brew install libomp`.
+No Kaggle account is needed.
 
 ```bash
 make all      # download the data (about 510 MB), load it, build the tables, run the data tests
 make explore  # re-run the exploration notebook
+make tune     # search for good model settings on the validation days (about 10 minutes)
 make test     # check the Python code
 ```
+
+`make evaluate` scored the test period. It refuses to run again while `results/risk_model.json` exists, because the test
+period should be used only once.
 
 ## Data source
 
