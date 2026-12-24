@@ -10,6 +10,8 @@ from pathlib import Path
 
 import duckdb
 
+from moneytrail.agent.features import explain
+
 AGENT_DATABASE = Path(__file__).resolve().parents[3] / "data" / "agent.duckdb"
 
 HOURS_BACK = 72
@@ -53,7 +55,9 @@ class Case:
             "alert_id": self.alert_id,
             "payment": self._readable(payment)[0],
             "risk_score": round(self.score, 2),
-            "reasons_for_the_score": reasons,
+            "reasons_for_the_score": [
+                f"{explain(reason['feature'])}: {reason['value']}" for reason in reasons
+            ],
         }
 
     def get_account(self, account_id: str) -> dict:
