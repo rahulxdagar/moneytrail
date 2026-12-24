@@ -2,7 +2,7 @@
 DBT = uv run dbt
 DBT_FLAGS = --project-dir transform --profiles-dir transform
 
-.PHONY: all download load build test
+.PHONY: all download load build test explore
 
 all: download load build
 
@@ -19,3 +19,6 @@ test:  ## Check the Python code
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run pytest -q
+
+explore:  ## Re-run the data exploration notebook
+	uv run jupyter nbconvert --to notebook --execute --inplace notebooks/01_data_exploration.ipynb
