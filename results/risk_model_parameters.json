@@ -1,0 +1,22 @@
+{
+  "basic": {
+    "trees": 102,
+    "max_depth": 5,
+    "learning_rate": 0.0932,
+    "min_child_weight": 9.35,
+    "lambda": 7.017,
+    "scale_pos_weight": 4.45,
+    "subsample": 1.0,
+    "colsample_bytree": 0.99
+  },
+  "network": {
+    "trees": 489,
+    "max_depth": 10,
+    "learning_rate": 0.076,
+    "min_child_weight": 25.27,
+    "lambda": 28.026,
+    "scale_pos_weight": 1.02,
+    "subsample": 0.93,
+    "colsample_bytree": 0.52
+  }
+}
