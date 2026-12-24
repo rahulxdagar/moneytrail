@@ -1,0 +1,18 @@
+[
+  {"question": "The account collected money from many senders and paid all of it out on the same day", "relevant": ["FIN-044", "FIN-067", "FIN-068", "FIN-087", "FIN-100", "FIN-109"]},
+  {"question": "Money from many different accounts is gathered in one account", "relevant": ["FIN-086", "FIN-088", "FIN-091", "FIN-097", "FIN-098"]},
+  {"question": "One account pays many different receivers it has no link with", "relevant": ["FIN-080", "FIN-090", "FIN-091", "FIN-100", "FIN-101", "FIN-103"]},
+  {"question": "Money leaves the account minutes after it arrives", "relevant": ["FIN-044", "FIN-067", "FIN-068", "FIN-087"]},
+  {"question": "The account was quiet for days and is suddenly busy", "relevant": ["FIN-037", "FIN-052", "FIN-053", "FIN-055"]},
+  {"question": "Several payments of just under 10,000 dollars", "relevant": ["FIN-070", "FIN-071", "FIN-073"]},
+  {"question": "All the amounts are round numbers", "relevant": ["FIN-034"]},
+  {"question": "The money goes through a chain of companies and comes back to where it started", "relevant": ["FIN-057", "FIN-059"]},
+  {"question": "This payment is far larger than anything the account sent before", "relevant": ["FIN-028", "FIN-029", "FIN-033", "FIN-035", "FIN-089"]},
+  {"question": "The owner has accounts at many banks", "relevant": ["FIN-039", "FIN-041", "FIN-045", "FIN-104"]},
+  {"question": "The company never pays salaries or suppliers", "relevant": ["FIN-031", "FIN-061"]},
+  {"question": "Two businesses from completely different industries pay each other", "relevant": ["FIN-058", "FIN-090", "FIN-101", "FIN-103"]},
+  {"question": "The company seems to exist only on paper", "relevant": ["FIN-064"]},
+  {"question": "The payments always happen at the same hour", "relevant": ["FIN-066"]},
+  {"question": "Several people send similar amounts to the same person", "relevant": ["FIN-082", "FIN-088", "FIN-098"]},
+  {"question": "A group splits a large sum into small payments", "relevant": ["FIN-070", "FIN-071", "FIN-072", "FIN-073"]}
+]
