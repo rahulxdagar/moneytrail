@@ -1,4 +1,4 @@
-"""The agent: investigate -> write the report -> check the evidence -> repair if needed."""
+"""The agent: investigate -> search guidance -> write the report -> check it -> repair if needed."""
 
 import json
 import sys
@@ -11,6 +11,8 @@ from langchain_mcp_adapters.tools import load_mcp_tools
 from langchain_ollama import ChatOllama
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
+from ollama import ResponseError
+from pydantic import ValidationError
 
 from moneytrail.agent.report import Evidence, Report, check, remove_unsupported
 from moneytrail.agent.tools import Case
@@ -19,6 +21,7 @@ MODEL = "qwen3.5:9b"
 MAX_TOOL_CALLS = 12
 MAX_REPAIRS = 2
 MAX_ANSWER_TOKENS = 4096
+MAX_ATTEMPTS = 3
 
 INSTRUCTIONS = f"""\
 You investigate money laundering alerts at a bank. A risk model flagged one payment. Many of its \
@@ -27,8 +30,9 @@ alerts are false alarms. Find out whether this payment is part of a laundering s
 How to work:
 - Look at both accounts of the payment, and at the payments around it.
 - Follow the money backwards from the payment, and look for loops.
-- Always use your last call to search the guidance for indicators that match what you saw.
-- You see only what happened up to the minute of the alert.
+- You see only what happened up to the minute of the alert, so a scheme may still be unfinished. \
+That the money has not moved on yet, or that no loop is closed yet, is not a sign against laundering.
+- The risk score runs from 0.17 (the weakest alerts) to 1 (the strongest).
 - You have at most {MAX_TOOL_CALLS} tool calls. Spend them on the accounts and payments that matter most.
 
 Schemes to look for:
@@ -46,8 +50,11 @@ Be careful:
 """
 
 WRITE_REPORT = """\
-Write the case report now. Use only what the tools returned, and copy transaction IDs exactly. \
-Weigh the signs on both sides before you decide."""
+Hand in the case report now by calling the Report tool. Use only what the tools returned, and copy \
+transaction IDs exactly. Weigh the signs on both sides before you decide."""
+
+SEARCH_GUIDANCE = """\
+Now call search_guidance once. Describe the most unusual behaviour you saw in plain words."""
 
 
 class State(TypedDict):
@@ -59,24 +66,43 @@ class State(TypedDict):
 
 
 def build_graph(tools: list, evidence: Evidence, model_name: str = MODEL):
-    settings = {
-        "model": model_name,
-        "temperature": 0,
-        "seed": 1,
-        "num_ctx": 16384,
-        "num_predict": MAX_ANSWER_TOKENS,
-    }
-    thinking_model = ChatOllama(**settings, reasoning=True)
-    model_with_tools = thinking_model.bind_tools(tools)
-    report_model = thinking_model.with_structured_output(Report, include_raw=True)
-    # Fixing a citation needs no long thinking, so repairs are done without it.
-    repair_model = ChatOllama(**settings, reasoning=False).with_structured_output(
-        Report, include_raw=True
-    )
+    def model(thinking: bool, attempt: int) -> ChatOllama:
+        # The first attempt is always the same. Only a retry adds some variation.
+        return ChatOllama(
+            model=model_name,
+            temperature=0 if attempt == 0 else 0.5,
+            seed=attempt + 1,
+            num_ctx=16384,
+            num_predict=MAX_ANSWER_TOKENS,
+            reasoning=thinking,
+        )
+
+    async def ask(messages: list, use: list, thinking: bool = True):
+        """Ask the model, and ask again if its tool call was written so badly that it can't be read."""
+        for attempt in range(MAX_ATTEMPTS):
+            try:
+                return await model(thinking, attempt).bind_tools(use).ainvoke(messages)
+            except ResponseError:
+                if attempt == MAX_ATTEMPTS - 1:
+                    raise
+
     tools_by_name = {tool.name: tool for tool in tools}
 
     async def investigate(state: State) -> dict:
-        return {"messages": [await model_with_tools.ainvoke(state["messages"])]}
+        return {"messages": [await ask(state["messages"], tools)]}
+
+    async def search_guidance(state: State) -> dict:
+        """Guidance is always searched, even if the agent forgot or ran out of tool calls."""
+        message = HumanMessage(SEARCH_GUIDANCE)
+        answer = await ask(
+            [*state["messages"], message], [tools_by_name["search_guidance"]], thinking=False
+        )
+        results = [
+            ToolMessage(await call_tool(call, "G1"), tool_call_id=call["id"], name=call["name"])
+            for call in answer.tool_calls[:1]
+        ]
+        answer.tool_calls = answer.tool_calls[:1]
+        return {"messages": [message, answer, *results]}
 
     async def use_tools(state: State) -> dict:
         answers = []
@@ -103,35 +129,49 @@ def build_graph(tools: list, evidence: Evidence, model_name: str = MODEL):
         return json.dumps({"result_id": result_id, **result})
 
     async def write_report(state: State) -> dict:
-        request = WRITE_REPORT
-        if state["problems"]:
-            request = (
-                "Your report has problems:\n- "
+        if not state["problems"]:
+            request = HumanMessage(WRITE_REPORT)
+        else:
+            text = (
+                "The report has problems:\n- "
                 + "\n- ".join(state["problems"])
-                + "\nFix them, or leave out what you can't support. Then write the full report again."
+                + "\nFix them, or leave out what you can't support. Then hand in the full report again."
             )
-        message = HumanMessage(request)
-        writer = repair_model if state["problems"] else report_model
-        answer = await writer.ainvoke([*state["messages"], message])
+            calls = state["messages"][-1].tool_calls
+            request = (
+                ToolMessage(text, tool_call_id=calls[0]["id"], name="Report")
+                if calls
+                else HumanMessage(text)
+            )
+        # Fixing a citation needs no long thinking, so repairs are done without it.
+        answer = await ask([*state["messages"], request], [Report], thinking=not state["problems"])
+        answer.tool_calls = answer.tool_calls[:1]
+        try:
+            report = Report.model_validate(answer.tool_calls[0]["args"])
+        except (IndexError, ValidationError):
+            report = None
         return {
-            "messages": [message, answer["raw"]],
-            "report": answer["parsed"],
+            "messages": [request, answer],
+            "report": report,
             "repairs": state["repairs"] + bool(state["problems"]),
         }
 
     def check_evidence(state: State) -> dict:
         report = state["report"]
         if report is None:
-            problems = ["The report could not be read. Follow the required format."]
+            problems = ["It could not be read. Call the Report tool and fill in every field."]
         else:
             problems = check(report, evidence)
         return {"problems": problems}
 
+    def finish(state: State) -> str:
+        return "write_report" if evidence.indicators else "search_guidance"
+
     def after_investigating(state: State) -> str:
-        return "use_tools" if state["messages"][-1].tool_calls else "write_report"
+        return "use_tools" if state["messages"][-1].tool_calls else finish(state)
 
     def after_tools(state: State) -> str:
-        return "investigate" if state["tool_calls"] < MAX_TOOL_CALLS else "write_report"
+        return "investigate" if state["tool_calls"] < MAX_TOOL_CALLS else finish(state)
 
     def after_checking(state: State) -> str:
         return "write_report" if state["problems"] and state["repairs"] < MAX_REPAIRS else END
@@ -142,8 +182,11 @@ def build_graph(tools: list, evidence: Evidence, model_name: str = MODEL):
     graph.add_node("write_report", write_report)
     graph.add_node("check_evidence", check_evidence)
     graph.add_edge(START, "investigate")
-    graph.add_conditional_edges("investigate", after_investigating, ["use_tools", "write_report"])
-    graph.add_conditional_edges("use_tools", after_tools, ["investigate", "write_report"])
+    graph.add_node("search_guidance", search_guidance)
+    next_steps = ["search_guidance", "write_report"]
+    graph.add_conditional_edges("investigate", after_investigating, ["use_tools", *next_steps])
+    graph.add_conditional_edges("use_tools", after_tools, ["investigate", *next_steps])
+    graph.add_edge("search_guidance", "write_report")
     graph.add_edge("write_report", "check_evidence")
     graph.add_conditional_edges("check_evidence", after_checking, ["write_report", END])
     return graph.compile()
