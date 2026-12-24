@@ -1,0 +1,27 @@
+name: moneytrail
+version: "1.0.0"
+config-version: 2
+profile: moneytrail
+
+vars:
+  # Split by whole days, using the same rule as IBM's published code (github.com/IBM/Multi-GNN):
+  # train 1-6 Sept (64%), validation 7-8 Sept (19%), test from 9 Sept (17%).
+  validation_start: "2022-09-07"
+  test_start: "2022-09-09"
+  # The dataset's stated period is 1-10 Sept. Only 1,108 transactions come later, and most are laundering.
+  main_period_end: "2022-09-11"
+
+models:
+  moneytrail:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: table
+    marts:
+      +schema: marts
+      +materialized: table
+    evaluation:
+      +schema: evaluation
+      +materialized: table

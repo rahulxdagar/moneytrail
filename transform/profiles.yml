@@ -1,0 +1,8 @@
+# No secrets here: this is a local file database. Run dbt from the project root (see the Makefile).
+moneytrail:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: data/moneytrail.duckdb
+      threads: 4
