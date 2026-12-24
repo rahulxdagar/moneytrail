@@ -50,7 +50,6 @@ SHAPES = {
         "routes_from_same_source",
         2,
     ),
-    "loop": ("The money returns to the sender after {count} payments", "payments_in_loop", 2),
 }
 MAX_SHAPE_ROWS = 6
 
@@ -113,6 +112,10 @@ class Case:
             "sender": self.get_account(payment["from"]),
             "receiver": self.get_account(payment["to"]),
             "shapes": shapes,
+            # Said openly, because "no loops" is only a fact if someone has looked.
+            "loops": [{"transactions": self._payments(evidence["loop"])}]
+            if evidence["loop"]
+            else [],
             "looks_most_like": name_shape(facts),
         }
 

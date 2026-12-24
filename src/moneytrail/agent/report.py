@@ -45,7 +45,7 @@ class Finding(BaseModel):
         default=[],
         max_length=2,
         description="Only for facts about something that was NOT found, such as no loops or no "
-        "payments sent: the result_id of the tool result that came back empty, for example R4.",
+        "payments sent: the result_id that shows it, for example R4, or CASE for the case file.",
     )
 
 
@@ -88,6 +88,18 @@ def read_report(tool_calls: list[dict]) -> tuple[Report | None, str]:
         return None, f"The report does not have the right form: {details}"
 
 
+def shows_nothing(result: dict) -> bool:
+    """Does some part of a result say that there was nothing, such as no loops or no payments sent?"""
+    for name, value in result.items():
+        if isinstance(value, dict) and shows_nothing(value):
+            return True
+        if name in ("loops", "transactions", "steps") and value == []:
+            return True
+        if name in ("payments_sent", "payments_received") and value == 0:
+            return True
+    return False
+
+
 class Evidence:
     """Everything the tools returned during one investigation."""
 
@@ -98,8 +110,7 @@ class Evidence:
 
     def add_result(self, result_id: str, result: dict) -> None:
         self.add(result)
-        # The part of each tool's answer that is empty when nothing was found.
-        if any(result.get(part) == [] for part in ("loops", "transactions", "steps")):
+        if shows_nothing(result):
             self.empty_results.add(result_id)
 
     def add(self, result) -> None:

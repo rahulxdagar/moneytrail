@@ -87,6 +87,13 @@ def test_an_amount_needs_a_payment_behind_it():
     assert "states an amount" in problems[0]
 
 
+def test_a_count_of_zero_shows_that_there_was_nothing():
+    nothing_sent = Evidence()
+    nothing_sent.add_result("R1", {"after_alert": {"payments_sent": 0, "payments_received": 3}})
+    nothing_sent.add_result("R2", {"after_alert": {"payments_sent": 1, "payments_received": 3}})
+    assert nothing_sent.empty_results == {"R1"}
+
+
 def test_the_suspicion_stays_near_the_estimate_and_fits_the_decision():
     good = finding(f"{A} paid {B}", ["T0000001"])
     assert "at most 20 points" in check(report(good, suspicion=95), evidence(), 70)[0]

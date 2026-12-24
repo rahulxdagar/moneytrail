@@ -98,8 +98,9 @@ def test_case_file_shows_the_estimate_and_the_proof_of_each_shape(case):
     assert file["estimate_from_closed_cases"]["percent"] == 65
     assert "80% of 40 similar closed cases" in file["estimate_from_closed_cases"]["lessons"][0]
     assert "raises the suspicion" in file["estimate_from_closed_cases"]["lessons"][0]
-    loop = next(s for s in file["shapes"] if "returns to the sender" in s["shape"])
-    assert [t["transaction_id"] for t in loop["transactions"]] == ["T2", "T3", "T4"]
+    assert [t["transaction_id"] for t in file["loops"][0]["transactions"]] == ["T2", "T3", "T4"]
+    funded = next(s for s in file["shapes"] if s["shape"] == "Accounts that paid the sender: 1")
+    assert [t["transaction_id"] for t in funded["transactions"]] == ["T3"]
     assert file["looks_most_like"] == "cycle"
 
 
