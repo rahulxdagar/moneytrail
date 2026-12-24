@@ -22,6 +22,9 @@ models:
     marts:
       +schema: marts
       +materialized: table
+    features:
+      +schema: features
+      +materialized: table
     evaluation:
       +schema: evaluation
       +materialized: table
