@@ -1,13 +1,19 @@
-# Run `make all` to go from nothing to a loaded database.
-.PHONY: all download load test
+# Run `make all` to go from nothing to tested tables.
+DBT = uv run dbt
+DBT_FLAGS = --project-dir transform --profiles-dir transform
 
-all: download load
+.PHONY: all download load build test
+
+all: download load build
 
 download:  ## Fetch the three HI-Small files from Kaggle
 	uv run python scripts/download_data.py
 
 load:  ## Copy the files into DuckDB, unchanged
 	uv run python scripts/load_raw.py
+
+build:  ## Build the dbt tables and run the data quality tests
+	$(DBT) build $(DBT_FLAGS)
 
 test:  ## Check the Python code
 	uv run ruff check .
