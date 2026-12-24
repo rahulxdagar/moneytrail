@@ -1,0 +1,9 @@
+version: 2
+
+sources:
+  - name: raw
+    description: The Kaggle files, loaded as text by scripts/load_raw.py.
+    tables:
+      - name: transactions
+      - name: accounts
+      - name: pattern_transactions
