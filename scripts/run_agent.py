@@ -13,6 +13,22 @@ from pathlib import Path
 from moneytrail.agent.investigator import MODEL, investigate_alert
 
 
+def failed_case(alert_id: str, model: str, error: Exception) -> dict:
+    """A failure is a result too: it is saved and counted, not hidden."""
+    while isinstance(error, ExceptionGroup):
+        error = error.exceptions[0]
+    return {
+        "alert_id": alert_id,
+        "model": model,
+        "report": None,
+        "problems_left": [f"{type(error).__name__}: {error}"],
+        "repairs": 0,
+        "tool_calls": 0,
+        "seconds": 0.0,
+        "messages": [],
+    }
+
+
 async def main() -> None:
     arguments = argparse.ArgumentParser(description=__doc__)
     arguments.add_argument("cases", type=Path)
@@ -26,7 +42,10 @@ async def main() -> None:
     print(f"{len(alerts) - len(waiting)} done, {len(waiting)} to go", flush=True)
     # One at a time: two cases at once each take twice as long, and need more memory.
     for alert_id in waiting:
-        result = await investigate_alert(alert_id, options.model)
+        try:
+            result = await investigate_alert(alert_id, options.model)
+        except Exception as error:  # noqa: BLE001 - one failed case must not stop the whole run
+            result = failed_case(alert_id, options.model, error)
         (options.output / f"{alert_id}.json").write_text(json.dumps(result, indent=1))
         report = result["report"] or {"decision": "no report", "suspicion": None}
         print(
