@@ -2,7 +2,7 @@
 DBT = uv run dbt
 DBT_FLAGS = --project-dir transform --profiles-dir transform
 
-.PHONY: all download load build test explore tune evaluate experiments guidance
+.PHONY: all download load build test explore tune evaluate experiments guidance agent-data
 
 all: download load build
 
@@ -37,3 +37,6 @@ guidance:  ## Start the search database and load FINTRAC's indicators (needs Doc
 	ollama pull bge-m3
 	uv run python scripts/load_guidance.py
 	uv run python scripts/evaluate_guidance_search.py
+
+agent-data:  ## Create the agent's own database, without labels
+	uv run python scripts/export_agent_data.py
