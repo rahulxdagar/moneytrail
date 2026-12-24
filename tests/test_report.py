@@ -50,7 +50,7 @@ def test_supported_findings_pass():
         finding(f"{A} paid {B}", ["T0000001"]),
         finding("No loops were found", empty=["R2"]),
     ]
-    assert check(report(*good), evidence()) == []
+    assert check(report(*good), evidence(), 70) == []
 
 
 def test_each_kind_of_unsupported_finding_is_caught():
@@ -62,23 +62,42 @@ def test_each_kind_of_unsupported_finding_is_caught():
         "not an empty tool result": finding("Nothing was sent", empty=["R1"]),
     }
     for message, bad in cases.items():
-        problems = check(report(bad), evidence())
+        problems = check(report(bad), evidence(), 70)
         assert len(problems) == 1 and message.strip() in problems[0]
 
 
 def test_unknown_indicators_are_caught():
     problems = check(
-        report(finding(transactions=["T0000001"]), indicator_ids=["FIN-001"]), evidence()
+        report(finding(transactions=["T0000001"]), indicator_ids=["FIN-001"]), evidence(), 70
     )
     assert "FIN-001" in problems[0]
 
 
 def test_a_dismissal_needs_evidence_too():
     only_empty = [finding("The money has not moved on", empty=["R2"])]
-    assert "dismiss" in check(report(decision="dismiss"), evidence())[0]
-    assert "dismiss" in check(report(decision="dismiss", signs_against=only_empty), evidence())[0]
+    dismissed = {"decision": "dismiss", "suspicion": 30}
+    assert "dismiss" in check(report(**dismissed), evidence(), 30)[0]
+    assert "dismiss" in check(report(**dismissed, signs_against=only_empty), evidence(), 30)[0]
     supported = [finding(transactions=["T0000001"])]
-    assert check(report(decision="dismiss", signs_against=supported), evidence()) == []
+    assert check(report(**dismissed, signs_against=supported), evidence(), 30) == []
+
+
+def test_an_amount_needs_a_payment_behind_it():
+    problems = check(report(finding(f"{A} received $5,000", empty=["R2"])), evidence(), 70)
+    assert "states an amount" in problems[0]
+
+
+def test_a_count_of_zero_shows_that_there_was_nothing():
+    nothing_sent = Evidence()
+    nothing_sent.add_result("R1", {"after_alert": {"payments_sent": 0, "payments_received": 3}})
+    nothing_sent.add_result("R2", {"after_alert": {"payments_sent": 1, "payments_received": 3}})
+    assert nothing_sent.empty_results == {"R1"}
+
+
+def test_the_suspicion_stays_near_the_estimate_and_fits_the_decision():
+    good = finding(f"{A} paid {B}", ["T0000001"])
+    assert "at most 20 points" in check(report(good, suspicion=95), evidence(), 70)[0]
+    assert "does not fit" in check(report(good, suspicion=40), evidence(), 50)[0]
 
 
 def test_unsupported_findings_are_removed():

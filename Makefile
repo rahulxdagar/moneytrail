@@ -38,10 +38,11 @@ guidance:  ## Start the search database and load FINTRAC's indicators (needs Doc
 	uv run python scripts/load_guidance.py
 	uv run python scripts/evaluate_guidance_search.py
 
-agent-data:  ## Create the agent's own database, without labels
+agent-data:  ## Learn from closed cases and create the agent's own database, without labels
+	uv run python scripts/learn_from_closed_cases.py
 	uv run python scripts/export_agent_data.py
 
-investigate:  ## Investigate the 20 development cases and compare them with the labels (needs Ollama)
+investigate:  ## Investigate the 40 development cases and compare them with the labels (needs Ollama)
 	ollama pull qwen3.5:9b
 	uv run python scripts/run_agent.py evaluation/development_cases.json data/cases/development
 	uv run python scripts/score_development_cases.py data/cases/development

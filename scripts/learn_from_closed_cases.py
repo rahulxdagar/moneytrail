@@ -11,6 +11,7 @@ import json
 from datetime import timedelta
 
 import duckdb
+import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
@@ -20,6 +21,7 @@ from moneytrail.surroundings import HOURS_AFTER, HOURS_BEFORE, Payment, describe
 
 TEST_PLAN = risk_model.ROOT / "docs" / "agent_test_plan.md"
 FACTS_TO_EXPLAIN = 5
+REPEATS = 1000
 
 
 def score_6_september() -> None:
@@ -59,7 +61,8 @@ def load_alerts(db: duckdb.DuckDBPyConnection, period) -> pd.DataFrame:
         select t.transaction_id, t.transacted_at, t.from_account_id, t.to_account_id,
             cast(t.amount_usd as double) as amount_usd, s.score, t.transacted_at < $2 as is_closed,
             -- The outcome is only read for closed cases, and in practice to check the estimate.
-            labels.is_laundering
+            labels.is_laundering,
+            coalesce('scheme ' || labels.scheme_id, t.from_account_id) as bootstrap_group
         from (
             select * from risk.transaction_scores where is_alert
             union all
@@ -72,6 +75,32 @@ def load_alerts(db: duckdb.DuckDBPyConnection, period) -> pd.DataFrame:
         """,
         [period.closed_from, period.cases_from, period.end],
     ).df()
+
+
+def show_quality(cases: pd.DataFrame) -> None:
+    """Compare the estimate with the risk score. 0.5 is guessing, 1.0 is perfect."""
+    print("Ranking quality (AUC)     risk score   closed cases   difference (95% interval)")
+    for name, chosen in (
+        ("all alerts", cases),
+        ("weak alerts", cases[cases["score"] < WEAK_ALERT]),
+    ):
+        real = chosen["is_laundering"].to_numpy(dtype=bool)
+        scores, estimates = chosen["score"].to_numpy(), chosen["estimate"].to_numpy()
+        # Alerts of one scheme stay together, because they are right or wrong together.
+        groups = list(chosen.reset_index(drop=True).groupby("bootstrap_group").indices.values())
+        random = np.random.default_rng(0)
+        differences = []
+        for _ in range(REPEATS):
+            i = np.concatenate([groups[g] for g in random.integers(len(groups), size=len(groups))])
+            differences.append(
+                roc_auc_score(real[i], estimates[i]) - roc_auc_score(real[i], scores[i])
+            )
+        low, high = np.percentile(differences, [2.5, 97.5])
+        before, after = roc_auc_score(real, scores), roc_auc_score(real, estimates)
+        print(
+            f"{len(chosen):4} {name:20}{before:10.2f}{after:15.2f}{after - before:+12.2f} "
+            f"({low:+.2f} to {high:+.2f})"
+        )
 
 
 def main() -> None:
@@ -141,13 +170,7 @@ def main() -> None:
     print(f"{closed.sum()} closed cases, {len(cases)} case files written")
 
     if name == "development":
-        real, weak = cases["is_laundering"], cases["score"] < WEAK_ALERT
-        print(f"Ranking quality (AUC)   all {len(cases)} alerts   {weak.sum()} weak alerts")
-        for label, column in (("risk score", "score"), ("closed cases", "estimate")):
-            print(
-                f"{label:22}  {roc_auc_score(real, cases[column]):14.2f}   "
-                f"{roc_auc_score(real[weak], cases.loc[weak, column]):14.2f}"
-            )
+        show_quality(cases)
 
 
 if __name__ == "__main__":

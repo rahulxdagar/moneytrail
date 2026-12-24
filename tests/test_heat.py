@@ -5,14 +5,14 @@ import pytest
 from moneytrail.heat import TooHot, run_cool
 
 
-def run(work, levels):
+def run(work, levels, **options):
     """`levels` are the heat levels seen one after another. The last one stays."""
     remaining = list(levels)
 
     def level():
         return remaining.pop(0) if len(remaining) > 1 else remaining[0]
 
-    return asyncio.run(run_cool(work, level, check_every=0.001, cool_down=0.001))
+    return asyncio.run(run_cool(work, level, check_every=0.001, cool_down=0.001, **options))
 
 
 def test_work_runs_when_it_is_cool():
@@ -60,3 +60,13 @@ def test_errors_of_the_work_are_passed_on():
 
     with pytest.raises(ValueError, match="broken"):
         run(work, [0])
+
+
+def test_full_speed_ignores_heat_until_the_computer_is_about_to_sleep():
+    async def work():
+        await asyncio.sleep(0.01)
+        return "done"
+
+    assert run(work, [2], full_speed=True) == "done"
+    with pytest.raises(TooHot):
+        run(work, [2, 3, 2, 3, 2], full_speed=True)

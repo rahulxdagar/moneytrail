@@ -1,6 +1,6 @@
 """Compare the agent's reports with the labels, on development cases only.
 
-Usage: uv run python scripts/score_development_cases.py data/cases/dev1
+Usage: uv run python scripts/score_development_cases.py data/cases/development
 """
 
 import argparse
@@ -8,11 +8,15 @@ import json
 from pathlib import Path
 
 import duckdb
+import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
 from moneytrail import risk_model
 from moneytrail.agent.tools import AGENT_DATABASE
+
+RANKINGS = {"risk score": "risk_score", "closed cases": "estimate", "agent": "suspicion"}
+REPEATS = 2000
 
 
 def load_cases(folder: Path) -> pd.DataFrame:
@@ -30,6 +34,7 @@ def load_cases(folder: Path) -> pd.DataFrame:
                 + len(report.get("signs_against", [])),
                 "problems_left": len(case["problems_left"]),
                 "repairs": case["repairs"],
+                "tool_calls": case["tool_calls"],
                 "seconds": case["seconds"],
             }
         )
@@ -38,8 +43,8 @@ def load_cases(folder: Path) -> pd.DataFrame:
         db.execute(f"attach '{risk_model.DATABASE}' as main_db (read_only)")
         labels = db.execute(
             """
-            select alerts.alert_id, alerts.score as risk_score, labels.split,
-                labels.is_laundering, labels.scheme_type as real_scheme
+            select alerts.alert_id, alerts.score as risk_score, 100 * alerts.estimate as estimate,
+                labels.split, labels.is_laundering, labels.scheme_type as real_scheme
             from alerts
             inner join main_db.evaluation.transaction_labels as labels using (transaction_id)
             where alerts.alert_id in (select unnest(?))
@@ -53,27 +58,41 @@ def load_cases(folder: Path) -> pd.DataFrame:
     return cases.merge(labels.drop(columns="split"), on="alert_id")
 
 
+def interval(real: np.ndarray, ranking: np.ndarray) -> str:
+    """95% bootstrap interval of the AUC."""
+    random = np.random.default_rng(0)
+    groups = [np.flatnonzero(real), np.flatnonzero(~real)]
+    values = []
+    for _ in range(REPEATS):
+        chosen = np.concatenate([random.choice(group, len(group)) for group in groups])
+        values.append(roc_auc_score(real[chosen], ranking[chosen]))
+    low, high = np.percentile(values, [2.5, 97.5])
+    return f"{low:.2f} to {high:.2f}"
+
+
 def main() -> None:
     arguments = argparse.ArgumentParser(description=__doc__)
     arguments.add_argument("folder", type=Path)
     cases = load_cases(arguments.parse_args().folder)
-    print(cases.sort_values(["is_laundering", "alert_id"]).to_string(index=False))
+    print(cases.sort_values(["is_laundering", "alert_id"]).round(2).to_string(index=False))
 
     done = cases.dropna(subset=["decision"])
-    real, false_alarm = done[done["is_laundering"]], done[~done["is_laundering"]]
+    real = done["is_laundering"].to_numpy(dtype=bool)
     print(f"\nReports written: {len(done)} of {len(cases)}")
-    print(f"Real laundering escalated: {(real['decision'] == 'escalate').sum()} of {len(real)}")
-    print(
-        f"False alarms dismissed: {(false_alarm['decision'] == 'dismiss').sum()} of {len(false_alarm)}"
-    )
-    if len(real) and len(false_alarm):
-        # 0.5 is guessing, 1.0 puts every real case above every false alarm.
-        for name in ["suspicion", "risk_score"]:
-            auc = roc_auc_score(done["is_laundering"], done[name])
-            print(f"Ranking quality (AUC) of {name}: {auc:.2f}")
-    named = real.dropna(subset=["real_scheme"])
-    print(f"Right scheme: {(named['scheme'] == named['real_scheme']).sum()} of {len(named)}")
-    print(f"Reports with evidence problems left: {(cases['problems_left'] > 0).sum()}")
+    if real.any() and not real.all():
+        print(f"\n{'':14}real escalated   false alarms dismissed   ranking quality (AUC)")
+        for name, column in RANKINGS.items():
+            ranking = done[column].to_numpy(dtype=float)
+            # The risk score is no percentage. 0.5 is where this project separates weak from strong.
+            escalated = ranking >= (0.5 if name == "risk score" else 50)
+            print(
+                f"{name:14}{escalated[real].sum():7} of {real.sum():<7}"
+                f"{(~escalated[~real]).sum():11} of {(~real).sum():<9}"
+                f"{roc_auc_score(real, ranking):9.2f} ({interval(real, ranking)})"
+            )
+    named = done[real].dropna(subset=["real_scheme"])
+    print(f"\nRight scheme: {(named['scheme'] == named['real_scheme']).sum()} of {len(named)}")
+    print(f"Reports with problems left: {(cases['problems_left'] > 0).sum()}")
     print(f"Median time: {cases['seconds'].median():.0f} seconds")
 
 

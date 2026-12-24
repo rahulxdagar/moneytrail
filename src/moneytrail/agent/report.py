@@ -7,6 +7,10 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 ACCOUNT_ID = re.compile(r"\b\d+-[0-9A-F]{9}\b")
+AMOUNT = re.compile(r"\$\s?\d")
+
+ESCALATE_FROM = 50
+MAX_CHANGE = 20  # how far the agent may move away from the estimate, in points
 
 Scheme = Literal[
     "fan_out",
@@ -34,14 +38,14 @@ def as_list(value: Any) -> Any:
 class Finding(BaseModel):
     statement: str = Field(description="One fact, in one or two sentences.")
     transaction_ids: Annotated[list[str], BeforeValidator(as_list)] = Field(
-        max_length=6,
+        max_length=20,  # more than it is asked for, so that one ID too many doesn't cost the report
         description="Up to 6 transactions that show this fact, copied exactly from the tool results.",
     )
     empty_result_ids: Annotated[list[str], BeforeValidator(as_list)] = Field(
         default=[],
         max_length=2,
         description="Only for facts about something that was NOT found, such as no loops or no "
-        "payments sent: the result_id of the tool result that came back empty, for example R4.",
+        "payments sent: the result_id that shows it, for example R4, or CASE for the case file.",
     )
 
 
@@ -84,6 +88,18 @@ def read_report(tool_calls: list[dict]) -> tuple[Report | None, str]:
         return None, f"The report does not have the right form: {details}"
 
 
+def shows_nothing(result: dict) -> bool:
+    """Does some part of a result say that there was nothing, such as no loops or no payments sent?"""
+    for name, value in result.items():
+        if isinstance(value, dict) and shows_nothing(value):
+            return True
+        if name in ("loops", "transactions", "steps") and value == []:
+            return True
+        if name in ("payments_sent", "payments_received") and value == 0:
+            return True
+    return False
+
+
 class Evidence:
     """Everything the tools returned during one investigation."""
 
@@ -94,8 +110,7 @@ class Evidence:
 
     def add_result(self, result_id: str, result: dict) -> None:
         self.add(result)
-        # The part of each tool's answer that is empty when nothing was found.
-        if any(result.get(part) == [] for part in ("loops", "transactions", "steps")):
+        if shows_nothing(result):
             self.empty_results.add(result_id)
 
     def add(self, result) -> None:
@@ -118,6 +133,8 @@ def problems_with(finding: Finding, evidence: Evidence) -> list[str]:
     if not_empty:
         return [f"{label} cites {', '.join(not_empty)}, but that is not an empty tool result."]
     if not finding.transaction_ids:
+        if finding.empty_result_ids and AMOUNT.search(finding.statement):
+            return [f"{label} states an amount. Cite the transactions it comes from."]
         if finding.empty_result_ids:
             return []
         return [
@@ -133,8 +150,8 @@ def problems_with(finding: Finding, evidence: Evidence) -> list[str]:
     return []
 
 
-def check(report: Report, evidence: Evidence) -> list[str]:
-    """What is wrong with the evidence in a report. An empty list means that it holds up."""
+def check(report: Report, evidence: Evidence, estimate: int) -> list[str]:
+    """What is wrong with a report. An empty list means that it holds up."""
     problems = []
     for finding in report.signs_of_laundering + report.signs_against:
         problems += problems_with(finding, evidence)
@@ -143,10 +160,20 @@ def check(report: Report, evidence: Evidence) -> list[str]:
         problems.append(
             f"The indicators {', '.join(unknown)} were not returned by search_guidance."
         )
+    if abs(report.suspicion - estimate) > MAX_CHANGE:
+        problems.append(
+            f"The suspicion is {report.suspicion}, but the estimate is {estimate}. Move it by at "
+            f"most {MAX_CHANGE} points."
+        )
+    if (report.decision == "escalate") != (report.suspicion >= ESCALATE_FROM):
+        problems.append(
+            f"The decision to {report.decision} does not fit a suspicion of {report.suspicion}. "
+            f"Escalate from {ESCALATE_FROM}."
+        )
     if report.decision == "escalate" and not report.signs_of_laundering:
         problems.append("The decision is to escalate, but there are no signs of laundering.")
-    # Every tool stops at the alert. That money has not moved on yet proves nothing, so an empty
-    # result alone is not enough to dismiss an alert.
+    # Every tool stops at the time of the investigation. That something was not found by then proves
+    # little, so an empty result alone is not enough to dismiss an alert.
     if report.decision == "dismiss" and not any(f.transaction_ids for f in report.signs_against):
         problems.append(
             "The decision is to dismiss, but no sign against laundering cites a transaction."

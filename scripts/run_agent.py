@@ -38,6 +38,11 @@ async def main() -> None:
     arguments.add_argument("output", type=Path)
     arguments.add_argument("--model", default=MODEL)
     arguments.add_argument("--rest", type=int, default=60, help="seconds to rest between cases")
+    arguments.add_argument(
+        "--full-speed",
+        action="store_true",
+        help="no rests, and work on even if the computer is hot",
+    )
     options = arguments.parse_args()
 
     options.output.mkdir(parents=True, exist_ok=True)
@@ -46,10 +51,12 @@ async def main() -> None:
     print(f"{len(alerts) - len(waiting)} done, {len(waiting)} to go", flush=True)
     # One at a time: two cases at once each take twice as long, and need more memory.
     for number, alert_id in enumerate(waiting):
-        if number:
+        if number and not options.full_speed:
             await asyncio.sleep(options.rest)
         try:
-            result = await run_cool(partial(investigate_alert, alert_id, options.model))
+            result = await run_cool(
+                partial(investigate_alert, alert_id, options.model), full_speed=options.full_speed
+            )
         except TooHot as error:
             raise SystemExit(str(error)) from None
         except Exception as error:  # noqa: BLE001 - one failed case must not stop the whole run

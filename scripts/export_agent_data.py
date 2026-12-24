@@ -3,7 +3,8 @@
 Usage: uv run python scripts/export_agent_data.py
 
 The agent never opens the main database. It gets its own file with only the transactions, the
-accounts and the alerts of the risk model, so it can't see the answers, not even by accident.
+accounts and the case files, so it can't see the answers, not even by accident. The case files say
+how often similar closed cases of earlier days were laundering, but not which ones.
 """
 
 import duckdb
@@ -37,6 +38,14 @@ def reasons_for_alerts(alerts: pd.DataFrame) -> pd.DataFrame:
 
 
 def main() -> None:
+    with duckdb.connect(str(risk_model.DATABASE), read_only=True) as db:
+        prepared = db.execute(
+            "select table_name from information_schema.tables where table_name like 'case_files_%'"
+        ).fetchall()
+    if not prepared:
+        raise SystemExit("Run scripts/learn_from_closed_cases.py first.")
+    case_files = " union all ".join(f"select * from main_db.risk.{name}" for (name,) in prepared)
+
     AGENT_DATABASE.unlink(missing_ok=True)
     with duckdb.connect(str(AGENT_DATABASE)) as db:
         db.execute(f"attach '{risk_model.DATABASE}' as main_db (read_only)")
@@ -48,15 +57,22 @@ def main() -> None:
         )
         db.execute("create table accounts as select * from main_db.marts.dim_accounts")
         db.execute(
-            """
+            f"""
             create table alerts as
-            select
-                'A' || lpad(cast(row_number() over (order by transaction_id) as varchar), 5, '0')
-                    as alert_id,
-                transaction_id,
-                score
-            from main_db.risk.transaction_scores
-            where is_alert
+            with numbered as (
+                select
+                    'A' || lpad(
+                        cast(row_number() over (order by transaction_id) as varchar), 5, '0'
+                    ) as alert_id,
+                    transaction_id,
+                    score
+                from main_db.risk.transaction_scores
+                where is_alert
+            )
+
+            select numbered.*, case_files.* exclude (transaction_id)
+            from numbered
+            inner join ({case_files}) as case_files using (transaction_id)
             """
         )
         db.execute("detach main_db")

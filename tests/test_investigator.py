@@ -69,7 +69,7 @@ def run(monkeypatch):
                 return remaining.pop(0).model_copy(update=new_id, deep=True)
 
         monkeypatch.setattr(investigator, "ChatOllama", ScriptedModel)
-        graph = investigator.build_graph([get_account, search_guidance], Evidence())
+        graph = investigator.build_graph([get_account, search_guidance], Evidence(), 70)
         start = {
             "messages": [HumanMessage("Investigate this alert.")],
             "tool_calls": 0,
