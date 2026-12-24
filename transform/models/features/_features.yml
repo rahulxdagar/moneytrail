@@ -1,0 +1,12 @@
+version: 2
+
+models:
+  - name: transaction_features
+    description: Input of the risk model. Every value uses only what was known at the minute of the payment.
+    columns:
+      - name: transaction_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments: {to: ref('fct_transactions'), field: transaction_id}
