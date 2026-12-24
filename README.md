@@ -16,7 +16,7 @@ learning model alone?**
 |---|---|
 | 1. Data pipeline, quality tests, exploration | Done |
 | 2. Risk model that raises the alerts | Done |
-| 3. Investigation agent | Next |
+| 3. Investigation agent | First version works, judgement still weak |
 | 4. Evaluation: risk model, single LLM call and agent on the same cases | Planned |
 | 5. Review app and dashboard | Planned |
 
@@ -34,6 +34,16 @@ F1 on the laundering class, with the 95% interval:
 - The model finds 77% of the laundering that follows a named scheme, and none of the rest.
 
 The rules were [written down before the test](docs/risk_model_test_plan.md). See the [full results](docs/risk_model_results.md).
+
+## Results so far: the agent
+
+The agent runs on a local model (Qwen 3.5, 9B). It looks up accounts, follows the money, searches the warning signs published
+by Canada's regulator FINTRAC, and writes a report. Code then checks that every finding cites payments that exist and
+involve the right accounts.
+
+**Its judgement is still close to guessing.** Of 20 development cases, it wrote a readable report for 17. It escalated 4 of
+8 real cases and dismissed 4 of 9 false alarms. The risk score alone does better on the same cases. The real comparison
+comes in step 4, on new cases. Read [what went wrong and what was fixed](docs/agent_development.md).
 
 ## What the data shows
 
@@ -79,9 +89,29 @@ make test     # check the Python code
 `make evaluate` scored the test period. It refuses to run again while `results/risk_model.json` exists, because the test
 period should be used only once.
 
+### Run the agent
+
+You also need [Docker](https://www.docker.com/) and [Ollama](https://ollama.com/), about 9 GB for the two models, and a computer
+that can run a 9B model. It was built on a Mac with 24 GB of memory.
+
+The alerts come from `make evaluate`. On a fresh copy, delete `results/risk_model.json` first. That repeats the published test,
+it is not a new one.
+
+```bash
+make guidance     # start the search database and load FINTRAC's indicators
+make agent-data   # create the agent's own database, without labels
+make investigate  # investigate the 20 development cases (about 45 minutes), then compare them with the labels
+```
+
+A stopped run continues where it left off. On a Mac it takes a break when the computer gets hot.
+
 ## Data source
 
 [IBM Transactions for Anti Money Laundering](https://www.kaggle.com/datasets/ealtman2019/ibm-transactions-for-anti-money-laundering-aml),
 HI-Small version, under the Community Data License Agreement - Sharing - Version 1.0. The data is not included in this
 repository. It is described in Altman et al., [Realistic Synthetic Financial Transactions for Anti-Money Laundering
 Models](https://arxiv.org/abs/2306.16424) (NeurIPS 2023).
+
+The warning signs come from FINTRAC, [Money laundering and terrorist financing indicators - Financial
+entities](https://fintrac-canafe.canada.ca/guidance-directives/transaction-operation/indicators-indicateurs/fin_mltf-eng).
+They are downloaded when you run the project and are not included in this repository. FINTRAC has not endorsed this project.

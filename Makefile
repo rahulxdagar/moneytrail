@@ -2,7 +2,7 @@
 DBT = uv run dbt
 DBT_FLAGS = --project-dir transform --profiles-dir transform
 
-.PHONY: all download load build test explore tune evaluate experiments guidance agent-data
+.PHONY: all download load build test explore tune evaluate experiments guidance agent-data investigate
 
 all: download load build
 
@@ -40,3 +40,8 @@ guidance:  ## Start the search database and load FINTRAC's indicators (needs Doc
 
 agent-data:  ## Create the agent's own database, without labels
 	uv run python scripts/export_agent_data.py
+
+investigate:  ## Investigate the 20 development cases and compare them with the labels (needs Ollama)
+	ollama pull qwen3.5:9b
+	uv run python scripts/run_agent.py evaluation/development_cases.json data/cases/development
+	uv run python scripts/score_development_cases.py data/cases/development
