@@ -2,7 +2,7 @@
 DBT = uv run dbt
 DBT_FLAGS = --project-dir transform --profiles-dir transform
 
-.PHONY: all download load build test explore
+.PHONY: all download load build test explore tune evaluate experiments
 
 all: download load build
 
@@ -22,3 +22,12 @@ test:  ## Check the Python code
 
 explore:  ## Re-run the data exploration notebook
 	uv run jupyter nbconvert --to notebook --execute --inplace notebooks/01_data_exploration.ipynb
+
+tune:  ## Find settings for the risk model on the validation days
+	uv run python scripts/tune_risk_model.py
+
+evaluate:  ## Score the test period (only once, see docs/risk_model_test_plan.md)
+	uv run python scripts/evaluate_risk_model.py
+
+experiments:  ## Browse all training runs in MLflow
+	uv run mlflow ui --backend-store-uri sqlite:///data/mlflow.db
