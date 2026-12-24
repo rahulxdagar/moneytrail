@@ -65,7 +65,11 @@ def test_unknown_indicators_are_caught():
 
 
 def test_a_dismissal_needs_evidence_too():
+    only_empty = [finding("The money has not moved on", empty=["R2"])]
     assert "dismiss" in check(report(decision="dismiss"), evidence())[0]
+    assert "dismiss" in check(report(decision="dismiss", signs_against=only_empty), evidence())[0]
+    supported = [finding(transactions=["T0000001"])]
+    assert check(report(decision="dismiss", signs_against=supported), evidence()) == []
 
 
 def test_unsupported_findings_are_removed():

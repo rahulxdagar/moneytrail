@@ -47,9 +47,11 @@ class Report(BaseModel):
         description="FINTRAC indicators from search_guidance that match, for example FIN-044.",
     )
     scheme: Scheme = Field(description="The pattern the payments form, or none.")
-    suspicion: int = Field(ge=0, le=100, description="How likely this is laundering, in percent.")
-    decision: Literal["escalate", "dismiss"]
     summary: str = Field(description="Two or three sentences for the person who decides.")
+    suspicion: int = Field(
+        ge=0, le=100, description="How likely this is laundering, from 0 to 100 percent."
+    )
+    decision: Literal["escalate", "dismiss"]
 
 
 class Evidence:
@@ -113,8 +115,12 @@ def check(report: Report, evidence: Evidence) -> list[str]:
         )
     if report.decision == "escalate" and not report.signs_of_laundering:
         problems.append("The decision is to escalate, but there are no signs of laundering.")
-    if report.decision == "dismiss" and not report.signs_against:
-        problems.append("The decision is to dismiss, but there are no signs against laundering.")
+    # Every tool stops at the alert. That money has not moved on yet proves nothing, so an empty
+    # result alone is not enough to dismiss an alert.
+    if report.decision == "dismiss" and not any(f.transaction_ids for f in report.signs_against):
+        problems.append(
+            "The decision is to dismiss, but no sign against laundering cites a transaction."
+        )
     return problems
 
 
