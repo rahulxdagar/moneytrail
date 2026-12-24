@@ -16,7 +16,7 @@ learning model alone?**
 |---|---|
 | 1. Data pipeline, quality tests, exploration | Done |
 | 2. Risk model that raises the alerts | Done |
-| 3. Investigation agent | First version works, judgement still weak |
+| 3. Investigation agent | Second version works, being improved |
 | 4. Evaluation: risk model, single LLM call and agent on the same cases | Planned |
 | 5. Review app and dashboard | Planned |
 
@@ -35,15 +35,24 @@ F1 on the laundering class, with the 95% interval:
 
 The rules were [written down before the test](docs/risk_model_test_plan.md). See the [full results](docs/risk_model_results.md).
 
-## Results so far: the agent
+## Results so far: sorting the alerts
 
-The agent runs on a local model (Qwen 3.5, 9B). It looks up accounts, follows the money, searches the warning signs published
-by Canada's regulator FINTRAC, and writes a report. Code then checks that every finding cites payments that exist and
-involve the right accounts.
+About half of the alerts are false alarms. A second model learns from the cases of the two days before how similar alerts
+turned out. On 8 September it ranks real cases above false alarms much better than the risk score (AUC, 0.5 is guessing):
 
-**Its judgement is still close to guessing.** Of 20 development cases, it wrote a readable report for 17. It escalated 4 of
-8 real cases and dismissed 4 of 9 false alarms. The risk score alone does better on the same cases. The real comparison
-comes in step 4, on new cases. Read [what went wrong and what was fixed](docs/agent_development.md).
+| | Risk score | With closed cases |
+|---|---|---|
+| All 318 alerts | 0.87 | **0.93** |
+| 133 weak alerts | 0.58 | **0.80** |
+
+The agent then investigates each case with a local language model (Qwen 3.5, 9B). It follows the money, searches the warning
+signs published by Canada's regulator FINTRAC, and writes a report. Code checks that every finding cites real payments.
+
+**So far the language model explains cases, but does not judge them better.** On 40 practice cases the agent reaches an AUC
+of 0.88, and the second model alone 0.89. These are development results. The final test of the agent comes in step 4.
+
+Read more: [project report](docs/report.md), [project log](docs/log.md) and
+[how the agent was developed](docs/agent_development.md).
 
 ## What the data shows
 
@@ -99,8 +108,8 @@ it is not a new one.
 
 ```bash
 make guidance     # start the search database and load FINTRAC's indicators
-make agent-data   # create the agent's own database, without labels
-make investigate  # investigate the 20 development cases (about 45 minutes), then compare them with the labels
+make agent-data   # learn from closed cases, then create the agent's own database, without labels
+make investigate  # investigate the 40 development cases (about 75 minutes), then compare them with the labels
 ```
 
 A stopped run continues where it left off. On a Mac it takes a break when the computer gets hot.
