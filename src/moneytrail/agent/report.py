@@ -1,9 +1,10 @@
 """The case report, and the code that checks its evidence."""
 
+import json
 import re
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 ACCOUNT_ID = re.compile(r"\b\d+-[0-9A-F]{9}\b")
 
@@ -20,13 +21,23 @@ Scheme = Literal[
 ]
 
 
+def as_list(value: Any) -> Any:
+    """The model sometimes writes a list as text. The content is the same, so accept it."""
+    if isinstance(value, str) and value.strip().startswith("["):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return value
+    return value
+
+
 class Finding(BaseModel):
     statement: str = Field(description="One fact, in one or two sentences.")
-    transaction_ids: list[str] = Field(
+    transaction_ids: Annotated[list[str], BeforeValidator(as_list)] = Field(
         max_length=6,
         description="Up to 6 transactions that show this fact, copied exactly from the tool results.",
     )
-    empty_result_ids: list[str] = Field(
+    empty_result_ids: Annotated[list[str], BeforeValidator(as_list)] = Field(
         default=[],
         max_length=2,
         description="Only for facts about something that was NOT found, such as no loops or no "
@@ -35,14 +46,14 @@ class Finding(BaseModel):
 
 
 class Report(BaseModel):
-    signs_of_laundering: list[Finding] = Field(
+    signs_of_laundering: Annotated[list[Finding], BeforeValidator(as_list)] = Field(
         max_length=5, description="Facts that point to money laundering."
     )
-    signs_against: list[Finding] = Field(
+    signs_against: Annotated[list[Finding], BeforeValidator(as_list)] = Field(
         max_length=5,
         description="Facts that point to normal business. Leave empty if there are none.",
     )
-    indicator_ids: list[str] = Field(
+    indicator_ids: Annotated[list[str], BeforeValidator(as_list)] = Field(
         max_length=5,
         description="FINTRAC indicators from search_guidance that match, for example FIN-044.",
     )
@@ -52,6 +63,25 @@ class Report(BaseModel):
         ge=0, le=100, description="How likely this is laundering, from 0 to 100 percent."
     )
     decision: Literal["escalate", "dismiss"]
+
+
+def read_report(tool_calls: list[dict]) -> tuple[Report | None, str]:
+    """The report, or a clear explanation for the model of why there is none."""
+    if not tool_calls:
+        return None, "You did not call the Report tool. Call it now with the full report."
+    call = tool_calls[0]
+    if call["name"] != "Report":
+        return None, (
+            f"{call['name']} can't be used any more, the investigation is over. Call the Report "
+            "tool now, with what you already know."
+        )
+    try:
+        return Report.model_validate(call["args"]), ""
+    except ValidationError as error:
+        details = "; ".join(
+            f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}" for e in error.errors()[:5]
+        )
+        return None, f"The report does not have the right form: {details}"
 
 
 class Evidence:

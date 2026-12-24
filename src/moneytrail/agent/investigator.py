@@ -12,9 +12,8 @@ from langchain_ollama import ChatOllama
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from ollama import ResponseError
-from pydantic import ValidationError
 
-from moneytrail.agent.report import Evidence, Report, check, remove_unsupported
+from moneytrail.agent.report import Evidence, Report, check, read_report, remove_unsupported
 from moneytrail.agent.tools import Case
 
 MODEL = "qwen3.5:9b"
@@ -62,6 +61,7 @@ class State(TypedDict):
     tool_calls: int
     repairs: int
     report: Report | None
+    unreadable: str
     problems: list[str]
 
 
@@ -77,13 +77,14 @@ def build_graph(tools: list, evidence: Evidence, model_name: str = MODEL):
             reasoning=thinking,
         )
 
-    async def ask(messages: list, use: list, thinking: bool = True):
+    async def ask(messages: list, use: list, thinking: bool = True, first_attempt: int = 0):
         """Ask the model, and ask again if its tool call was written so badly that it can't be read."""
-        for attempt in range(MAX_ATTEMPTS):
+        last_attempt = first_attempt + MAX_ATTEMPTS - 1
+        for attempt in range(first_attempt, last_attempt + 1):
             try:
                 return await model(thinking, attempt).bind_tools(use).ainvoke(messages)
             except ResponseError:
-                if attempt == MAX_ATTEMPTS - 1:
+                if attempt == last_attempt:
                     raise
 
     tools_by_name = {tool.name: tool for tool in tools}
@@ -139,27 +140,31 @@ def build_graph(tools: list, evidence: Evidence, model_name: str = MODEL):
             )
             calls = state["messages"][-1].tool_calls
             request = (
-                ToolMessage(text, tool_call_id=calls[0]["id"], name="Report")
+                ToolMessage(text, tool_call_id=calls[0]["id"], name=calls[0]["name"])
                 if calls
                 else HumanMessage(text)
             )
-        # Fixing a citation needs no long thinking, so repairs are done without it.
-        answer = await ask([*state["messages"], request], [Report], thinking=not state["problems"])
+        # Fixing a citation needs no long thinking, so repairs are done without it. If the report
+        # could not be read, vary the answer a little. Otherwise the model repeats the same mistake.
+        answer = await ask(
+            [*state["messages"], request],
+            [Report],
+            thinking=not state["problems"],
+            first_attempt=state["repairs"] + 1 if state["unreadable"] else 0,
+        )
         answer.tool_calls = answer.tool_calls[:1]
-        try:
-            report = Report.model_validate(answer.tool_calls[0]["args"])
-        except (IndexError, ValidationError):
-            report = None
+        report, unreadable = read_report(answer.tool_calls)
         return {
             "messages": [request, answer],
             "report": report,
+            "unreadable": unreadable,
             "repairs": state["repairs"] + bool(state["problems"]),
         }
 
     def check_evidence(state: State) -> dict:
         report = state["report"]
         if report is None:
-            problems = ["It could not be read. Call the Report tool and fill in every field."]
+            problems = [state["unreadable"]]
         else:
             problems = check(report, evidence)
         return {"problems": problems}
@@ -219,6 +224,7 @@ async def investigate_alert(alert_id: str, model_name: str = MODEL) -> dict:
                 "tool_calls": 0,
                 "repairs": 0,
                 "report": None,
+                "unreadable": "",
                 "problems": [],
             },
             {"recursion_limit": 60},

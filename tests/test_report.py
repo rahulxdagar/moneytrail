@@ -1,4 +1,13 @@
-from moneytrail.agent.report import Evidence, Finding, Report, check, remove_unsupported
+import json
+
+from moneytrail.agent.report import (
+    Evidence,
+    Finding,
+    Report,
+    check,
+    read_report,
+    remove_unsupported,
+)
 
 A, B, C = "1-800000001", "2-800000002", "3-800000003"
 
@@ -77,3 +86,18 @@ def test_unsupported_findings_are_removed():
     cleaned = remove_unsupported(report(good, bad, indicator_ids=["FIN-001"]), evidence())
     assert cleaned.signs_of_laundering == [good]
     assert cleaned.indicator_ids == []
+
+
+def test_a_report_with_lists_written_as_text_is_accepted():
+    expected = report(finding(transactions=["T0000001"]))
+    args = expected.model_dump()
+    args["signs_of_laundering"] = json.dumps(args["signs_of_laundering"])
+    args["indicator_ids"] = json.dumps(args["indicator_ids"])
+    assert read_report([{"name": "Report", "args": args}]) == (expected, "")
+
+
+def test_an_unreadable_report_is_explained():
+    assert "did not call" in read_report([])[1]
+    assert "get_account can't be used" in read_report([{"name": "get_account", "args": {}}])[1]
+    args = report().model_dump() | {"suspicion": 140}
+    assert "suspicion" in read_report([{"name": "Report", "args": args}])[1]
