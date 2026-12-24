@@ -1,16 +1,19 @@
 """What the agent can do to investigate one alert.
 
 Two rules hold for every tool:
-- Nothing after the minute of the alert is ever returned. The agent knows what the risk model knew.
+- Nothing after the time of the investigation is ever returned. That is up to 24 hours after the
+  alert, because investigators look at an alert later, when the money may have moved on.
 - Results are limited, and when something is left out, the result says so.
 """
 
-from datetime import timedelta
+import json
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import duckdb
 
-from moneytrail.agent.features import explain
+from moneytrail.agent.features import explain, explain_lesson
+from moneytrail.surroundings import name_shape
 
 AGENT_DATABASE = Path(__file__).resolve().parents[3] / "data" / "agent.duckdb"
 
@@ -18,6 +21,38 @@ HOURS_BACK = 72
 MAX_ROWS = 20
 # Some accounts make thousands of payments. Following money through them leads nowhere.
 BUSY_ACCOUNT = 200
+
+# The shapes in the case file: how to say it, the fact it is about, and from which number it counts.
+SHAPES = {
+    "sender_pays_many": ("Accounts the sender paid: {count}", "accounts_paid_by_sender", 3),
+    "many_pay_receiver": (
+        "Accounts that paid the receiver: {count}",
+        "accounts_paying_receiver",
+        3,
+    ),
+    "sender_was_funded_by": (
+        "Accounts that paid the sender: {count}",
+        "accounts_funding_sender",
+        1,
+    ),
+    "receiver_passes_on_to": (
+        "Accounts the receiver paid: {count}",
+        "accounts_paid_by_receiver",
+        1,
+    ),
+    "same_destination": (
+        "The sender's money reaches one same account through {count} accounts in between",
+        "routes_to_same_destination",
+        2,
+    ),
+    "same_source": (
+        "One same account's money reaches the receiver through {count} accounts in between",
+        "routes_from_same_source",
+        2,
+    ),
+    "loop": ("The money returns to the sender after {count} payments", "payments_in_loop", 2),
+}
+MAX_SHAPE_ROWS = 6
 
 COLUMNS = """
     transaction_id, transacted_at, from_account_id, to_account_id, amount_usd, payment_format,
@@ -30,38 +65,59 @@ class Case:
 
     def __init__(self, alert_id: str, database: Path = AGENT_DATABASE):
         self.db = duckdb.connect(str(database), read_only=True)
-        rows = self._query("select transaction_id, score from alerts where alert_id = ?", alert_id)
+        rows = self._query("select * from alerts where alert_id = ?", alert_id)
         if not rows:
             raise ValueError(f"Unknown alert: {alert_id}")
         self.alert_id = alert_id
+        self.prepared = rows[0]
         self.transaction_id = rows[0]["transaction_id"]
         self.score = rows[0]["score"]
-        self.cutoff = self._query(
+        self.alerted_at = self._query(
             "select transacted_at from transactions where transaction_id = ?", self.transaction_id
         )[0]["transacted_at"]
+        self.since = self.alerted_at - timedelta(hours=HOURS_BACK)
+        self.cutoff = rows[0]["investigated_at"]
+        self.estimate = round(100 * rows[0]["estimate"])
 
     # ---- Tools
 
-    def get_alert(self) -> dict:
-        """The payment that raised the alert, and why the risk model found it suspicious."""
-        payment = self._query(
-            f"select {COLUMNS} from transactions where transaction_id = ?", self.transaction_id
-        )
+    def get_case_file(self) -> dict:
+        """What is known before the investigation starts. Everything in it was worked out by code."""
+        payment = self._payments([self.transaction_id])[0]
         reasons = self._query(
-            "select feature, value from alert_reasons where alert_id = ? order by effect desc",
+            "select feature, value from alert_reasons where alert_id = ? order by effect desc limit 3",
             self.alert_id,
         )
+        facts = json.loads(self.prepared["facts"])
+        evidence = json.loads(self.prepared["evidence"])
+        shapes = [
+            {
+                "shape": text.format(count=facts[fact]),
+                "transactions": self._payments(evidence[name]),
+            }
+            for name, (text, fact, least) in SHAPES.items()
+            if facts[fact] >= least
+        ]
         return {
             "alert_id": self.alert_id,
-            "payment": self._readable(payment)[0],
+            "investigated_at": f"{self.cutoff:%Y-%m-%d %H:%M}",
+            "payment": payment,
             "risk_score": round(self.score, 2),
             "reasons_for_the_score": [
                 f"{explain(reason['feature'])}: {reason['value']}" for reason in reasons
             ],
+            "estimate_from_closed_cases": {
+                "percent": self.estimate,
+                "lessons": [explain_lesson(x) for x in json.loads(self.prepared["lessons"])],
+            },
+            "sender": self.get_account(payment["from"]),
+            "receiver": self.get_account(payment["to"]),
+            "shapes": shapes,
+            "looks_most_like": name_shape(facts),
         }
 
     def get_account(self, account_id: str) -> dict:
-        """Who owns an account, at which bank, and what it did in the last 72 hours."""
+        """Who owns an account, at which bank, and what it did before and after the alert."""
         rows = self._query(
             """
             select account_id, bank_name, owner_name, owner_type,
@@ -73,31 +129,20 @@ class Case:
         )
         if not rows:
             return {"error": f"Unknown account: {account_id}"}
-        activity = self._query(
-            """
-            select
-                count(*) filter (where from_account_id = $1) as payments_sent,
-                count(distinct to_account_id) filter (where from_account_id = $1) as paid_accounts,
-                cast(coalesce(sum(amount_usd) filter (where from_account_id = $1), 0) as double)
-                    as usd_sent,
-                count(*) filter (where to_account_id = $1) as payments_received,
-                count(distinct from_account_id) filter (where to_account_id = $1) as paid_by_accounts,
-                cast(coalesce(sum(amount_usd) filter (where to_account_id = $1), 0) as double)
-                    as usd_received
-            from transactions
-            where (from_account_id = $1 or to_account_id = $1)
-                and not is_self_transfer and transacted_at between $2 and $3
-            """,
-            account_id,
-            self.cutoff - timedelta(hours=HOURS_BACK),
-            self.cutoff,
-        )[0]
-        return {**rows[0], "last_72_hours": activity}
+        return {
+            **rows[0],
+            f"{HOURS_BACK}_hours_before_alert": self._activity(
+                account_id, self.since, self.alerted_at
+            ),
+            "after_alert": self._activity(
+                account_id, self.alerted_at + timedelta(minutes=1), self.cutoff
+            ),
+        }
 
     def list_transactions(
         self, account_id: str, direction: str, payment_format: str | None = None
     ) -> dict:
-        """The payments an account sent or received in the 72 hours before the alert, newest first."""
+        """The payments an account sent or received, from 72 hours before the alert, newest first."""
         if direction not in ("sent", "received"):
             return {"error": "direction must be 'sent' or 'received'"}
         own, other = ("from", "to") if direction == "sent" else ("to", "from")
@@ -108,7 +153,7 @@ class Case:
         """
         values = [
             account_id,
-            self.cutoff - timedelta(hours=HOURS_BACK),
+            self.since,
             self.cutoff,
             payment_format or None,
         ]
@@ -186,7 +231,6 @@ class Case:
 
     def find_loops(self, account_id: str) -> dict:
         """Look for money that left an account and came back to it through other accounts."""
-        since = self.cutoff - timedelta(hours=HOURS_BACK)
         rows = self._query(
             f"""
             with recursive payments as (
@@ -217,7 +261,7 @@ class Case:
             select path from paths where at_account = $1 order by len(path), path limit 3
             """,
             account_id,
-            since,
+            self.since,
             self.cutoff,
             self.transaction_id,
         )
@@ -231,10 +275,39 @@ class Case:
             loops.append({"length": len(payments), "transactions": self._readable(payments)})
         return {
             "loops": loops,
-            "note": "Checked loops of up to 6 payments of the same type as the alert, in 72 hours.",
+            "note": "Checked loops of up to 6 payments of the same type as the alert.",
         }
 
     # ---- Helpers
+
+    def _payments(self, transaction_ids: list[str]) -> list[dict]:
+        rows = self._query(
+            f"select {COLUMNS} from transactions where transaction_id in (select unnest($1)) "
+            "order by transaction_id",
+            transaction_ids[:MAX_SHAPE_ROWS],
+        )
+        return self._readable(rows)
+
+    def _activity(self, account_id: str, start: datetime, end: datetime) -> dict:
+        return self._query(
+            """
+            select
+                count(*) filter (where from_account_id = $1) as payments_sent,
+                count(distinct to_account_id) filter (where from_account_id = $1) as paid_accounts,
+                cast(coalesce(sum(amount_usd) filter (where from_account_id = $1), 0) as double)
+                    as usd_sent,
+                count(*) filter (where to_account_id = $1) as payments_received,
+                count(distinct from_account_id) filter (where to_account_id = $1) as paid_by_accounts,
+                cast(coalesce(sum(amount_usd) filter (where to_account_id = $1), 0) as double)
+                    as usd_received
+            from transactions
+            where (from_account_id = $1 or to_account_id = $1)
+                and not is_self_transfer and transacted_at between $2 and $3
+            """,
+            account_id,
+            start,
+            end,
+        )[0]
 
     def _next_payments(self, payment: dict, account: str, forwards: bool) -> list[dict]:
         """Payments that could carry the same money on, the most similar ones first."""
@@ -268,8 +341,7 @@ class Case:
         names = [column[0] for column in cursor.description]
         return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
 
-    @staticmethod
-    def _readable(payments: list[dict]) -> list[dict]:
+    def _readable(self, payments: list[dict]) -> list[dict]:
         return [
             {
                 "transaction_id": p["transaction_id"],
@@ -279,6 +351,7 @@ class Case:
                 "usd": float(p["amount_usd"]),
                 "type": p["payment_format"],
                 "currency": p["paid_currency"],
+                "after_alert": p["transacted_at"] > self.alerted_at,
             }
             for p in payments
         ]

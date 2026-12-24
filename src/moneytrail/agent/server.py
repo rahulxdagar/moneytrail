@@ -21,7 +21,8 @@ def create_server(alert_id: str) -> FastMCP:
 
     @server.tool()
     def get_account(account_id: str) -> dict:
-        """Who owns an account, at which bank, and how much it sent and received in 72 hours."""
+        """Who owns an account, at which bank, and how much it sent and received before and after
+        the alert."""
         return case.get_account(account_id)
 
     @server.tool()
@@ -30,7 +31,7 @@ def create_server(alert_id: str) -> FastMCP:
         direction: Literal["sent", "received"],
         payment_format: str | None = None,
     ) -> dict:
-        """The payments an account sent or received in the 72 hours before the alert, newest first.
+        """The payments an account sent or received, from 72 hours before the alert, newest first.
         Set payment_format (for example ACH) to see only one type of payment."""
         return case.list_transactions(account_id, direction, payment_format)
 

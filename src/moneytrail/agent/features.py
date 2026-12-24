@@ -37,3 +37,45 @@ def explain(feature: str) -> str:
     if same_format:
         text += ", only this type of payment"
     return f"{text}, in {hours} hours"
+
+
+FACTS = {
+    "amount_usd": "amount of the alert payment",
+    "accounts_paid_by_sender": "accounts the sender paid, before and after the alert",
+    "accounts_paying_receiver": "accounts that paid the receiver, before and after the alert",
+    "accounts_funding_sender": "accounts that paid the sender, before and after the alert",
+    "accounts_paid_by_receiver": "accounts the receiver paid, before and after the alert",
+    "routes_to_same_destination": "routes through which the sender's money reaches one same account",
+    "routes_from_same_source": "routes through which one same account's money reaches the receiver",
+    "payments_in_loop": "payments in a loop that brings the money back to the sender",
+}
+SIDE_FACTS = {
+    "paid_accounts": "accounts the {side} paid",
+    "usd_sent": "US dollars the {side} sent",
+    "was_paid_by": "accounts that paid the {side}",
+    "usd_received": "US dollars the {side} received",
+}
+
+
+def explain_fact(fact: str) -> str:
+    """The same for the facts in the case file (see surroundings.py)."""
+    if fact in FACTS:
+        return FACTS[fact]
+    side, rest = fact.split("_", 1)
+    name, period = rest.rsplit("_", 1)
+    return f"{SIDE_FACTS[name].format(side=side)} {period} the alert"
+
+
+def explain_lesson(lesson: dict) -> str:
+    """What similar closed cases turned out to be, and whether that is more or less than usual."""
+    share, usual = lesson["percent_laundering"], lesson["usual_percent"]
+    if share >= usual + 10:
+        meaning = "raises the suspicion"
+    elif share <= usual - 10:
+        meaning = "lowers the suspicion"
+    else:
+        meaning = "says little"
+    return (
+        f"{explain_fact(lesson['fact'])}: {lesson['group']}. {share}% of {lesson['closed_cases']} "
+        f"similar closed cases were laundering, usual is {usual}%. This {meaning}."
+    )
