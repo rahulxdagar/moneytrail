@@ -5,6 +5,7 @@ description = "An AI agent that investigates money laundering alerts, tested aga
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "beautifulsoup4>=4.13",
     "dbt-core>=1.12,<2",
     "dbt-duckdb>=1.12,<2",
     "duckdb>=2.0,<3",
@@ -12,7 +13,9 @@ dependencies = [
     "lightgbm>=4.7,<5",
     "matplotlib>=3.11",
     "mlflow>=3.19,<4",
+    "ollama>=0.6.5,<1",
     "pandas>=3.1,<4",
+    "psycopg[binary]>=3.3,<4",
     "pyarrow>=26.0.1",
     "scikit-learn>=1.10,<2",
     "xgboost>=3.5,<4",
