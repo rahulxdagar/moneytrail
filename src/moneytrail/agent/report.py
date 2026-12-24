@@ -38,7 +38,7 @@ def as_list(value: Any) -> Any:
 class Finding(BaseModel):
     statement: str = Field(description="One fact, in one or two sentences.")
     transaction_ids: Annotated[list[str], BeforeValidator(as_list)] = Field(
-        max_length=6,
+        max_length=20,  # more than it is asked for, so that one ID too many doesn't cost the report
         description="Up to 6 transactions that show this fact, copied exactly from the tool results.",
     )
     empty_result_ids: Annotated[list[str], BeforeValidator(as_list)] = Field(
