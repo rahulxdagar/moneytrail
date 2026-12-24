@@ -7,6 +7,11 @@ it. A person makes the final decision.
 The project is built to answer one question with numbers: **does an AI agent investigate better than a good machine
 learning model alone?**
 
+**[Open the visual report](https://rahulxdagar.github.io/moneytrail/)** to see how it works and what came out, in your
+browser.
+
+[![The visual report: a money laundering pattern with moving payments, and how many of its kind the model found](docs/images/visual_report.png)](https://rahulxdagar.github.io/moneytrail/)
+
 > **The data is synthetic.** It comes from an IBM simulator, not from a real bank. Results here do not show how the system
 > would perform on real transactions.
 
@@ -51,8 +56,8 @@ signs published by Canada's regulator FINTRAC, and writes a report. Code checks 
 **So far the language model explains cases, but does not judge them better.** On 40 practice cases the agent reaches an AUC
 of 0.88, and the second model alone 0.89. These are development results. The final test of the agent comes in step 4.
 
-Read more: [project report](docs/report.md), [project log](docs/log.md) and
-[how the agent was developed](docs/agent_development.md).
+Read more: [visual report](https://rahulxdagar.github.io/moneytrail/), [project report](docs/report.md),
+[project log](docs/log.md) and [how the agent was developed](docs/agent_development.md).
 
 ## What the data shows
 
