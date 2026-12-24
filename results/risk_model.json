@@ -1,0 +1,127 @@
+{
+  "main_period": {
+    "transactions": 862792,
+    "laundering": 956,
+    "ach_rule": {
+      "precision": 0.6996937791014723,
+      "recall": 87.23849372384937,
+      "f1": 1.3882531148305048
+    },
+    "date_rule": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "basic": {
+      "precision": 11.7558075673343,
+      "recall": 20.104602510460246,
+      "f1": 14.821560027970952,
+      "f1_spread_between_seeds": 0.3006285035158828,
+      "f1_interval": [
+        11.9635009528193,
+        17.7113068351629
+      ],
+      "average_precision": 0.07356549239855167
+    },
+    "network": {
+      "precision": 48.62239166860094,
+      "recall": 47.11297071129707,
+      "f1": 47.80696527358356,
+      "f1_spread_between_seeds": 1.1171211863528343,
+      "f1_interval": [
+        41.601151012573645,
+        53.020659332991386
+      ],
+      "average_precision": 0.4862237608240892
+    },
+    "network_minus_basic": {
+      "f1": 32.985405245612604,
+      "f1_interval": [
+        28.530259212074952,
+        36.8083304063394
+      ]
+    }
+  },
+  "full_test_period": {
+    "transactions": 863900,
+    "laundering": 1611,
+    "ach_rule": {
+      "precision": 1.2377081203295013,
+      "recall": 92.42706393544383,
+      "f1": 2.442705513722788
+    },
+    "date_rule": {
+      "precision": 59.11552346570397,
+      "recall": 40.657976412166356,
+      "f1": 48.17947774917249
+    },
+    "basic": {
+      "precision": 21.909026366277832,
+      "recall": 25.214152700186215,
+      "f1": 23.42293720717187,
+      "f1_spread_between_seeds": 0.16288845805756477,
+      "f1_interval": [
+        20.190172738369565,
+        26.68805318400803
+      ],
+      "average_precision": 0.15082441371604394
+    },
+    "network": {
+      "precision": 67.25958973286689,
+      "recall": 63.563004345127254,
+      "f1": 65.33104819565185,
+      "f1_spread_between_seeds": 0.9439471817606055,
+      "f1_interval": [
+        59.910033832582684,
+        70.2816252591383
+      ],
+      "average_precision": 0.6806764192243993
+    },
+    "network_minus_basic": {
+      "f1": 41.908110988479976,
+      "f1_interval": [
+        38.137270196003186,
+        45.1458034754707
+      ]
+    }
+  },
+  "schemes_with_an_alert": {
+    "bipartite": {
+      "schemes": 20,
+      "with_an_alert": 17
+    },
+    "cycle": {
+      "schemes": 22,
+      "with_an_alert": 18
+    },
+    "fan_in": {
+      "schemes": 19,
+      "with_an_alert": 18
+    },
+    "fan_out": {
+      "schemes": 21,
+      "with_an_alert": 20
+    },
+    "gather_scatter": {
+      "schemes": 37,
+      "with_an_alert": 35
+    },
+    "random": {
+      "schemes": 17,
+      "with_an_alert": 15
+    },
+    "scatter_gather": {
+      "schemes": 22,
+      "with_an_alert": 22
+    },
+    "stack": {
+      "schemes": 25,
+      "with_an_alert": 22
+    },
+    "no_named_scheme": {
+      "transactions": 371,
+      "with_an_alert": 0
+    }
+  },
+  "alert_threshold": 0.1672826111316681
+}
